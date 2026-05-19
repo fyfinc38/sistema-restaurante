@@ -1,0 +1,130 @@
+<?php
+header('Content-Type: application/json');
+header('Access-Control-Allow-Origin: *');
+include 'config.php';
+
+$action = $_GET['action'] ?? '';
+
+// ============ CONFIGURACIÓN ============
+if($action == 'get_config') {
+    $result = $conn->query("SELECT * FROM configuracion WHERE id = 1");
+    if($result->num_rows == 0) {
+        $conn->query("INSERT INTO configuracion (id, nombre, logo) VALUES (1, 'Mi Restaurante', '🍽️')");
+        echo json_encode(['nombre' => 'Mi Restaurante', 'logo' => '🍽️']);
+    } else {
+        echo json_encode($result->fetch_assoc());
+    }
+}
+
+else if($action == 'save_config') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $stmt = $conn->prepare("UPDATE configuracion SET nombre = ?, logo = ? WHERE id = 1");
+    $stmt->bind_param("ss", $data['nombre'], $data['logo']);
+    $stmt->execute();
+    echo json_encode(['success' => true]);
+}
+
+// ============ MENÚ ============
+else if($action == 'get_menu') {
+    $result = $conn->query("SELECT * FROM productos ORDER BY categoria, nombre");
+    $productos = [];
+    while($row = $result->fetch_assoc()) {
+        $productos[] = $row;
+    }
+    echo json_encode($productos);
+}
+
+else if($action == 'add_producto') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $stmt = $conn->prepare("INSERT INTO productos (nombre, precio, categoria) VALUES (?, ?, ?)");
+    $stmt->bind_param("sis", $data['nombre'], $data['precio'], $data['categoria']);
+    $stmt->execute();
+    echo json_encode(['success' => true, 'id' => $conn->insert_id]);
+}
+
+else if($action == 'update_producto') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $stmt = $conn->prepare("UPDATE productos SET nombre = ?, precio = ?, categoria = ? WHERE id = ?");
+    $stmt->bind_param("sisi", $data['nombre'], $data['precio'], $data['categoria'], $data['id']);
+    $stmt->execute();
+    echo json_encode(['success' => true]);
+}
+
+else if($action == 'delete_producto') {
+    $id = $_GET['id'] ?? 0;
+    $conn->query("DELETE FROM productos WHERE id = $id");
+    echo json_encode(['success' => true]);
+}
+
+// ============ VENTAS ============
+else if($action == 'add_venta') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $stmt = $conn->prepare("INSERT INTO ventas (cliente, monto, producto, mesa, metodo_pago, propina, items) VALUES (?, ?, ?, ?, ?, ?, ?)");
+    $items = json_encode($data['items'] ?? []);
+    $stmt->bind_param("sisssis", $data['cliente'], $data['monto'], $data['producto'], $data['mesa'], $data['metodo_pago'], $data['propina'], $items);
+    $stmt->execute();
+    echo json_encode(['success' => true]);
+}
+
+else if($action == 'get_ventas') {
+    $result = $conn->query("SELECT * FROM ventas ORDER BY id DESC LIMIT 100");
+    $ventas = [];
+    while($row = $result->fetch_assoc()) {
+        $ventas[] = $row;
+    }
+    echo json_encode($ventas);
+}
+
+else if($action == 'get_stats') {
+    $total_ventas = $conn->query("SELECT COUNT(*) as count FROM ventas")->fetch_assoc()['count'];
+    $total_ingresos = $conn->query("SELECT SUM(monto + propina) as total FROM ventas")->fetch_assoc()['total'] ?? 0;
+    $total_propinas = $conn->query("SELECT SUM(propina) as total FROM ventas")->fetch_assoc()['total'] ?? 0;
+    echo json_encode(['ventas' => $total_ventas, 'ingresos' => $total_ingresos, 'propinas' => $total_propinas]);
+}
+
+else if($action == 'clear_ventas') {
+    $conn->query("DELETE FROM ventas");
+    echo json_encode(['success' => true]);
+}
+
+// ============ CATEGORÍAS ============
+else if($action == 'get_categorias') {
+    $result = $conn->query("SELECT DISTINCT categoria FROM productos ORDER BY categoria");
+    $categorias = ['Todos'];
+    while($row = $result->fetch_assoc()) {
+        $categorias[] = $row['categoria'];
+    }
+    echo json_encode($categorias);
+}
+
+// ============ LOGIN ADMIN ============
+else if($action == 'login') {
+    $data = json_decode(file_get_contents('php://input'), true);
+    $usuario = $data['usuario'];
+    $password = hash('sha256', $data['password']);
+    
+    $result = $conn->query("SELECT * FROM usuarios WHERE usuario = '$usuario' AND password = '$password'");
+    if($result->num_rows > 0) {
+        session_start();
+        $_SESSION['admin'] = true;
+        echo json_encode(['success' => true]);
+    } else {
+        echo json_encode(['success' => false, 'message' => 'Credenciales incorrectas']);
+    }
+}
+
+else if($action == 'check_auth') {
+    session_start();
+    echo json_encode(['auth' => isset($_SESSION['admin']) && $_SESSION['admin'] === true]);
+}
+
+else if($action == 'logout') {
+    session_start();
+    session_destroy();
+    echo json_encode(['success' => true]);
+}
+
+else {
+    echo json_encode(['error' => 'Acción no válida']);
+}
+?>
